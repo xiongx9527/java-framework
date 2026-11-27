@@ -90,6 +90,7 @@ public class WorkerLockAutoConfiguration {
     /** 单 worker 启动守卫（包裹锁后端，可被业务整体替换）。 */
     @Bean
     @ConditionalOnBean(WorkerLock.class)
+    @ConditionalOnMissingBean(name = "singleWorkerGuard")
     public SingleWorkerGuard singleWorkerGuard(WorkerLock workerLock) {
         return new SingleWorkerGuard(workerLock);
     }
