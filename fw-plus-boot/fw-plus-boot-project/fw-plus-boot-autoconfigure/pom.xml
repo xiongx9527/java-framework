@@ -313,7 +313,7 @@
         </dependency>
 
         <dependency>
-            <groupId>org.dromara</groupId>
+            <groupId>com.yomahub</groupId>
             <artifactId>akali</artifactId>
             <scope>compile</scope>
             <optional>true</optional>

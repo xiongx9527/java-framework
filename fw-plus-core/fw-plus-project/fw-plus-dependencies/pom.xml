@@ -31,7 +31,7 @@
         <!--dynamic-tp版本号-->
         <dynamictp.version>1.2.1</dynamictp.version>
         <!--akali版本号-->
-        <akali.version>1.1.5</akali.version>
+        <akali.version>2.0.0</akali.version>
         <!--java-diff-utils版本号-->
         <java-diff-utils.version>4.16</java-diff-utils.version>
         <!--hotswap-agent版本号-->
@@ -365,7 +365,7 @@
             </dependency>
             <!--akali 版本统一管理-->
             <dependency>
-                <groupId>org.dromara</groupId>
+                <groupId>com.yomahub</groupId>
                 <artifactId>akali</artifactId>
                 <version>${akali.version}</version>
             </dependency>
