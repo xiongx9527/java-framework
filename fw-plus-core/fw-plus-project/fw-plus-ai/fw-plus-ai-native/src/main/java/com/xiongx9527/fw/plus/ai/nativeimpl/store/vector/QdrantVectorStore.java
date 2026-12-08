@@ -205,8 +205,17 @@ public class QdrantVectorStore implements VectorStorePort {
             throw new UnsupportedOperationException(
                     "deleteByMetadata is not supported for this filter on qdrant");
         }
+        // Qdrant 的 filter 必须是 {must/should/must_not:[...]} 结构；
+        // toQdrant 对单条件 EQ 返回裸 leaf（{key,match}），直接放进 filter 会被判为非法 PointsSelector（HTTP 400）。
+        Map<String, Object> normalized = qdrantFilter;
+        if (!qdrantFilter.containsKey("must") && !qdrantFilter.containsKey("should")
+                && !qdrantFilter.containsKey("must_not")) {
+            Map<String, Object> wrapper = new LinkedHashMap<String, Object>();
+            wrapper.put("must", Collections.singletonList(qdrantFilter));
+            normalized = wrapper;
+        }
         Map<String, Object> body = new LinkedHashMap<String, Object>();
-        body.put("filter", qdrantFilter);
+        body.put("filter", normalized);
         try {
             call("POST", baseUrl + "/collections/" + collection + "/points/delete", body, true);
         } catch (IOException ex) {
