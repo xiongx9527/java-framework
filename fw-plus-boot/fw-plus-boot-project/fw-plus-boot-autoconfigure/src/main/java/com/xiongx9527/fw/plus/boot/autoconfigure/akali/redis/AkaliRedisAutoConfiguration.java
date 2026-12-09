@@ -34,9 +34,11 @@ import org.springframework.data.redis.serializer.StringRedisSerializer;
 @EnableConfigurationProperties(AkaliRedisProperties.class)
 public class AkaliRedisAutoConfiguration {
 
-    @Bean
+    @Bean(autowireCandidate = false)
     @ConditionalOnMissingBean(name = "akaliStringRedisTemplate")
     public StringRedisTemplate akaliStringRedisTemplate(RedisConnectionFactory connectionFactory) {
+        // autowireCandidate=false：此 bean 仅供 akali 内部按名注入，
+        // 不参与业务侧 StringRedisTemplate 的类型自动装配（避免与应用的 stringRedisTemplate 冲突）。
         return new StringRedisTemplate(connectionFactory);
     }
 
