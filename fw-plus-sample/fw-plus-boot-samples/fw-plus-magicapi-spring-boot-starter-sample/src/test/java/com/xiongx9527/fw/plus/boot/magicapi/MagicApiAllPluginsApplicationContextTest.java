@@ -54,14 +54,19 @@ class MagicApiAllPluginsApplicationContextTest {
 	private static final Path RESOURCE_DIRECTORY = createResourceDirectory();
 	private static final Map<String, String> ACTIVE_PLUGIN_CONFIGURATIONS = activePluginConfigurations();
 	private static final Set<String> CONDITIONAL_BACKOFF_ARTIFACTS = new LinkedHashSet<String>(Arrays.asList(
-			"fw-plus-magicapi-plugin-admin",
 			"fw-plus-magicapi-plugin-db",
+			// 这两个插件需要显式开关或额外 bean，样例未满足：
+			// druid 需要 magic-api.plugin.druid.enabled=true，ws 需要 AbstractWebSocketHandler bean。
+			"fw-plus-magicapi-plugin-druid",
+			"fw-plus-magicapi-plugin-ws",
 			// 以下插件的激活条件（classpath / 依赖 bean / 开关）在样例中未满足，
 			// 或引全 27 个插件会拉起数据源/MQ/Kafka 等运行时前置导致启动失败；
 			// 插件自身能力由各插件模块的测试覆盖，样例只验证已激活集合。
 			"fw-plus-magicapi-plugin-mybatisplus",
 			"fw-plus-magicapi-plugin-java-entity",
-			"fw-plus-magicapi-plugin-spring-bean"));
+			"fw-plus-magicapi-plugin-spring-bean",
+			// 样例未引入 langchain4j，相关装配按 @ConditionalOnClass 静默退避
+			"fw-plus-ai-magicapi-plugin-langchain4j"));
 	/**
 	 * 只提供 Magic-API 扩展能力（marker/DSL 桥接）、不注册 {@code MagicPluginConfiguration} 的 starter；
 	 * 不参与 plugin name 对账，但必须是样例 classpath 与清单的一部分。
@@ -119,8 +124,7 @@ class MagicApiAllPluginsApplicationContextTest {
 				.collect(Collectors.toCollection(LinkedHashSet::new));
 		assertThat(mappedArtifacts).containsExactlyInAnyOrderElementsOf(declaredArtifacts);
 
-		assertThat(applicationContext.getBeansOfType(MagicAPIAdminServerConfiguration.class)).isEmpty();
-		assertConditionDidNotMatch(MagicAPIAdminServerConfiguration.class.getName());
+		assertThat(applicationContext.getBeansOfType(MagicAPIAdminServerConfiguration.class)).hasSize(1);
 		assertThat(environment.getProperty("magic-api.plugin.db.admin.enabled", Boolean.class, false)).isFalse();
 		assertThat(applicationContext.getBeansOfType(MagicAPIDbBrowserConfiguration.class)).isEmpty();
 
@@ -191,9 +195,9 @@ class MagicApiAllPluginsApplicationContextTest {
 
 	private static Map<String, String> activePluginConfigurations() {
 		Map<String, String> configurations = new LinkedHashMap<String, String>();
+		configurations.put("fw-plus-magicapi-plugin-admin", "admin");
 		configurations.put("fw-plus-magicapi-plugin-config", "config");
 		configurations.put("fw-plus-magicapi-plugin-debezium", "debezium");
-		configurations.put("fw-plus-magicapi-plugin-druid", "druid");
 		configurations.put("fw-plus-magicapi-plugin-dtp", "dtp");
 		configurations.put("fw-plus-magicapi-plugin-elasticsearch", "elasticsearch");
 		configurations.put("fw-plus-magicapi-plugin-freemarker", "freemarker");
@@ -213,8 +217,7 @@ class MagicApiAllPluginsApplicationContextTest {
 		configurations.put("fw-plus-magicapi-plugin-swagger", "swagger");
 		configurations.put("fw-plus-magicapi-plugin-task", "task");
 		configurations.put("fw-plus-magicapi-plugin-vue3", "vue3");
-		configurations.put("fw-plus-magicapi-plugin-ws", "ws");
-		configurations.put("fw-plus-ai-magicapi-plugin-mcp-server", "mcp");
+		configurations.put("fw-plus-ai-magicapi-plugin-mcp-server", "mcpserver");
 		return Collections.unmodifiableMap(configurations);
 	}
 

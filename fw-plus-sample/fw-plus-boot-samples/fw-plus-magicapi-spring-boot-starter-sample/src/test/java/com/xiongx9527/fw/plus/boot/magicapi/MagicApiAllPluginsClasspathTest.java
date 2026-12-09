@@ -92,8 +92,8 @@ class MagicApiAllPluginsClasspathTest {
 
 		// 判据用本地仓库而非测试 classloader：reactor 内 sibling 产物在 test 阶段没有 jar，
 		// classloader 里本就没有 META-INF/maven/**.pom.properties；样例真实运行时依赖的是
-		// 本地仓库（~/.m2）里已 install 的插件 artifact。
-		Path localRepository = Paths.get(System.getProperty("user.home"), ".m2", "repository");
+		// 本地仓库里已 install 的插件 artifact。
+		Path localRepository = resolveLocalRepository();
 		List<String> missing = new ArrayList<String>();
 		for (String coordinate : declaredCoordinates) {
 			if (!isInstalled(localRepository, coordinate)) {
@@ -158,6 +158,29 @@ class MagicApiAllPluginsClasspathTest {
 			}
 		}
 		return modules;
+	}
+
+	/**
+	 * 解析真实的 Maven 本地仓库：settings.xml 可以覆盖默认路径，不能硬编码为 ~/.m2/repository。
+	 * 依次尝试 -Dmaven.repo.local、settings.xml 的 localRepository，最后回退默认值。
+	 */
+	private Path resolveLocalRepository() throws Exception {
+		String override = System.getProperty("maven.repo.local");
+		if (override != null && !override.trim().isEmpty()) {
+			return Paths.get(override.trim());
+		}
+		Path settings = Paths.get(System.getProperty("user.home"), ".m2", "settings.xml");
+		if (Files.isRegularFile(settings)) {
+			Document document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(settings.toFile());
+			NodeList nodes = document.getElementsByTagName("localRepository");
+			for (int index = 0; index < nodes.getLength(); index++) {
+				String configured = nodes.item(index).getTextContent().trim();
+				if (!configured.isEmpty() && !configured.startsWith("$")) {
+					return Paths.get(configured);
+				}
+			}
+		}
+		return Paths.get(System.getProperty("user.home"), ".m2", "repository");
 	}
 
 	private Path findRepositoryRoot() {

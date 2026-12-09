@@ -22,7 +22,8 @@ org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
   com.xiongx9527.fw.plus.boot.autoconfigure.web.response.ResponseAutoConfiguration,\
   com.xiongx9527.fw.plus.boot.autoconfigure.web.response.ServletResponseAutoConfiguration,\
   com.xiongx9527.fw.plus.boot.autoconfigure.web.response.ReactiveResponseAutoConfiguration,\
-  com.xiongx9527.fw.plus.boot.autoconfigure.lock.WorkerLockAutoConfiguration
+  com.xiongx9527.fw.plus.boot.autoconfigure.lock.WorkerLockAutoConfiguration,\
+  com.xiongx9527.fw.plus.boot.autoconfigure.akali.redis.AkaliRedisAutoConfiguration
 
 org.springframework.boot.autoconfigure.AutoConfigurationImportFilter=\
   com.xiongx9527.fw.plus.boot.autoconfigure.magicapi.webflux.MagicAPIWebFluxImportFilter

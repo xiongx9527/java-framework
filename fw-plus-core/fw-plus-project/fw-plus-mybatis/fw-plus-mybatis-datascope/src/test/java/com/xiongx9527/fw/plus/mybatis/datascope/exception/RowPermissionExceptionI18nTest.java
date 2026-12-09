@@ -83,6 +83,8 @@ class RowPermissionExceptionI18nTest {
     @Test
     @DisplayName("未定义资源的状态码解析为 null，不抛异常")
     void undefinedResourceResolvesToNull() {
-        assertNull(com.xiongx9527.fw.plus.common.i18n.I18nMessageResolver.resolve(50_003_001, ZH));
+        // 50_003_001 已在 common 的 i18n 资源中定义（行权限配置损坏），
+        // 这里必须使用真正未定义的状态码才能验证「资源缺失返回 null」。
+        assertNull(com.xiongx9527.fw.plus.common.i18n.I18nMessageResolver.resolve(50_003_999, ZH));
     }
 }

@@ -6,9 +6,7 @@ import com.xiongx9527.fw.plus.boot.autoconfigure.magicapi.plugin.swagger.Swagger
 import com.xiongx9527.fw.plus.boot.autoconfigure.magicapi.plugin.swagger.entity.SwaggerEntity;
 import com.xiongx9527.fw.plus.boot.autoconfigure.magicapi.plugin.swagger.entity.SwaggerProvider;
 import org.ssssssss.magicapi.core.config.MagicAPIProperties;
-import org.ssssssss.magicapi.core.config.MagicConfiguration;
 import org.ssssssss.magicapi.core.service.MagicResourceService;
-import org.ssssssss.magicapi.core.web.MagicController;
 import org.ssssssss.magicapi.core.web.MagicExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
@@ -28,7 +26,7 @@ import java.util.function.Supplier;
  * 均以 {@code AbstractMagicDynamicRegistry<ApiInfo>} 视图收敛），首次请求时容器已就绪，
  * 避免启动期与 {@code MagicConfiguration} 循环依赖。</p>
  */
-public class MagicSwaggerController extends MagicController implements MagicExceptionHandler {
+public class MagicSwaggerController implements MagicExceptionHandler {
 
 	private final SwaggerConfig swaggerConfig;
 	private final MagicResourceService magicResourceService;
@@ -38,13 +36,11 @@ public class MagicSwaggerController extends MagicController implements MagicExce
 
 	private volatile SwaggerProvider swaggerProvider;
 
-	public MagicSwaggerController(MagicConfiguration configuration,
-			SwaggerConfig swaggerConfig,
+	public MagicSwaggerController(SwaggerConfig swaggerConfig,
 			MagicResourceService magicResourceService,
 			MagicAPIProperties properties,
 			Supplier<MagicApiRegistryView> registryViewSupplier,
 			String contextPath) {
-		super(configuration);
 		this.swaggerConfig = swaggerConfig;
 		this.magicResourceService = magicResourceService;
 		this.properties = properties;

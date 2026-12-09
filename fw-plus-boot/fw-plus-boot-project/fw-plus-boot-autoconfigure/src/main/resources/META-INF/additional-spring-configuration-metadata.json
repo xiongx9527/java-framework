@@ -1,0 +1,46 @@
+{
+  "properties": [
+    {
+      "name": "fw.plus.akali.redis.enabled",
+      "type": "java.lang.Boolean",
+      "description": "是否启用 Akali 的 Redis 分布式限流与热点缓存扩展。",
+      "defaultValue": true
+    },
+    {
+      "name": "fw.plus.akali.redis.key-prefix",
+      "type": "java.lang.String",
+      "description": "Akali 在 Redis 中使用的 key 前缀。",
+      "defaultValue": "fw:akali:"
+    },
+    {
+      "name": "fw.plus.akali.redis.fail-open",
+      "type": "java.lang.Boolean",
+      "description": "Redis 访问异常时是否放行请求。",
+      "defaultValue": true
+    },
+    {
+      "name": "fw.plus.akali.redis.concurrency-ttl-seconds",
+      "type": "java.lang.Long",
+      "description": "并发维度计数器 key 的过期秒数。",
+      "defaultValue": 30
+    },
+    {
+      "name": "fw.plus.akali.redis.hot-lock-wait-millis",
+      "type": "java.lang.Long",
+      "description": "热点缓存单飞未命中时等待其它实例回填的最长毫秒数。",
+      "defaultValue": 2000
+    },
+    {
+      "name": "fw.plus.akali.redis.hot-lock-ttl-seconds",
+      "type": "java.lang.Long",
+      "description": "热点缓存单飞锁的过期秒数。",
+      "defaultValue": 5
+    },
+    {
+      "name": "fw.plus.akali.redis.default-hot-cache-seconds",
+      "type": "java.lang.Long",
+      "description": "注解未指定缓存秒数时使用的缺省值。",
+      "defaultValue": 60
+    }
+  ]
+}

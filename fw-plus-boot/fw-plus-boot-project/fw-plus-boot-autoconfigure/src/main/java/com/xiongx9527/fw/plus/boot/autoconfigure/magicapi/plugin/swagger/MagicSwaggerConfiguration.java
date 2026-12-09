@@ -23,7 +23,6 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Primary;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.ssssssss.magicapi.core.config.MagicAPIProperties;
-import org.ssssssss.magicapi.core.config.MagicConfiguration;
 import org.ssssssss.magicapi.core.config.MagicPluginConfiguration;
 import org.ssssssss.magicapi.core.model.Plugin;
 import org.ssssssss.magicapi.core.service.MagicResourceService;
@@ -126,9 +125,9 @@ public class MagicSwaggerConfiguration implements MagicPluginConfiguration {
 	 */
 	@Bean
 	@Lazy
-	public MagicSwaggerController magicSwaggerController(MagicConfiguration configuration) {
+	public MagicSwaggerController magicSwaggerController() {
 		SwaggerEndpointSupport support = new SwaggerEndpointSupport(swaggerConfig, magicResourceService, properties);
-		return new MagicSwaggerController(configuration, swaggerConfig, magicResourceService, properties,
+		return new MagicSwaggerController(swaggerConfig, magicResourceService, properties,
 				this::resolveRegistryView, resolveContextPath());
 	}
 

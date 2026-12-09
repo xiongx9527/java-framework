@@ -79,6 +79,14 @@
             <optional>true</optional>
         </dependency>
 
+        <!--Akali Redis 扩展：热点缓存值的 JSON 序列化-->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>compile</scope>
+            <optional>true</optional>
+        </dependency>
+
         <dependency>
             <groupId>com.xiongx9527.fw.plus.boot</groupId>
             <artifactId>fw-plus-boot</artifactId>

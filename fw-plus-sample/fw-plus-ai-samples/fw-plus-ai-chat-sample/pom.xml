@@ -43,6 +43,18 @@
             <artifactId>fw-plus-ai-boot-starter</artifactId>
             <version>${revision}</version>
         </dependency>
+        <!-- 自动配置类的 @Bean 签名硬引用下列类型，ai-boot-autoconfigure 中经 optional 依赖
+             传递不到消费方，必须显式声明，否则启动内省配置类时 NoClassDefFoundError。 -->
+        <dependency>
+            <groupId>com.xiongx9527.fw.plus</groupId>
+            <artifactId>fw-plus-ai-base</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.xiongx9527.fw.plus</groupId>
+            <artifactId>fw-plus-ai-native</artifactId>
+            <version>${revision}</version>
+        </dependency>
         <dependency>
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j</artifactId>

@@ -27,6 +27,7 @@ import com.xiongx9527.fw.plus.ai.autoconfigure.magicapi.plugin.langchain4j.facto
 import com.xiongx9527.fw.plus.ai.autoconfigure.magicapi.plugin.langchain4j.factory.zhipu.Langchain4jZhipuModelFactory;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,6 +39,7 @@ import java.util.List;
  * provider 工厂注册表装配：与具体资源类型无关的共享内容，单独成配置以便被父装配构造注入。
  */
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnClass(name = "dev.langchain4j.model.chat.listener.ChatModelListener")
 public class Langchain4jModelFactoryConfiguration {
 
     /** 全部 provider 工厂：短名 → 工厂；新增供应商在此登记 */

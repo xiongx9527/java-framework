@@ -42,5 +42,22 @@
             <groupId>com.xiongx9527.fw.plus</groupId>
             <artifactId>fw-plus-auth-core</artifactId>
         </dependency>
+
+        <!-- AI 内核：StoreHealthConfiguration / AbstractStoreAutoConfiguration 的 @Bean 签名
+             硬引用 fw-plus-ai-base 的 Store / VectorStorePort，autoconfigure 里经由
+             optional 的 fw-plus-ai-native 传递、不会到达消费方；本插件必须显式携带，
+             否则消费方启动内省配置类即 NoClassDefFoundError。 -->
+        <dependency>
+            <groupId>com.xiongx9527.fw.plus</groupId>
+            <artifactId>fw-plus-ai-base</artifactId>
+        </dependency>
+
+        <!-- 同上：ConversationMemoryAutoConfiguration 的方法签名硬引用
+             ConversationMemoryConfig，ai-native 在 autoconfigure 中是 optional 不传递。 -->
+        <dependency>
+            <groupId>com.xiongx9527.fw.plus</groupId>
+            <artifactId>fw-plus-ai-native</artifactId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 </project>
