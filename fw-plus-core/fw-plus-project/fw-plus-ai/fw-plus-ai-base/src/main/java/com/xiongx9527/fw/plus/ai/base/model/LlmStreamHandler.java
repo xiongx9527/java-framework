@@ -173,4 +173,15 @@ public interface LlmStreamHandler {
     default void onToolResponse(ToolExecutionResult result, StreamEventContext context) {
         onToolResponse(result);
     }
+
+    /**
+     * 框架内部注入取消句柄：由持有真实 IO 资源的 adapter 在流启动时调用，
+     * 写入事件上下文供 {@link StreamEventContext#streamingHandle()} 暴露。
+     *
+     * <p>1.x 的框架内部直接持有 HttpClient，句柄由框架创建后放进 context；本中立层不拥有 IO，
+     * 故由 adapter 创建后经本方法注入。本方法是 {@code default} 空实现，不进入调用方公共 API——
+     * 调用方仍只在带 Context 的增量回调里通过 {@code context.streamingHandle()} 取得句柄。</p>
+     */
+    default void onStreamingHandle(StreamingHandle handle) {
+    }
 }

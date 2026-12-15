@@ -160,108 +160,9 @@ public final class FallbackLlmPort implements LlmPort {
 				final AtomicReference<String> attemptError = new AtomicReference<>();
 				final CountDownLatch done = new CountDownLatch(1);
 				try {
-					c.port.stream(withModel(request, c.modelId)).handler(new LlmStreamHandler() {
-						@Override
-						public void onToken(String content, String reasoningContent) {
-							emitted.set(true);
-							handler.onToken(content, reasoningContent);
-						}
-
-						@Override
-						public void onToken(String content, String reasoningContent, StreamEventContext context) {
-							emitted.set(true);
-							handler.onToken(content, reasoningContent, context);
-						}
-
-						@Override
-						public void onComplete() {
-							succeeded.set(true);
-							handler.onComplete();
-							done.countDown();
-						}
-
-						@Override
-						public void onError(String message) {
-							// 不直接转发：由外层按策略（重试 / 切换 / 终止）统一裁决
-							attemptError.set(message);
-							done.countDown();
-						}
-
-						@Override
-						public void onToolCall(ToolExecutionRequest call) {
-							handler.onToolCall(call);
-						}
-
-						@Override
-						public void onToolCall(ToolExecutionRequest call, StreamEventContext ctx) {
-							handler.onToolCall(call, ctx);
-						}
-
-						@Override
-						public void onPartialToolCall(String id, String name, String argumentsDelta) {
-							handler.onPartialToolCall(id, name, argumentsDelta);
-						}
-
-						@Override
-						public void onPartialToolCall(String id, String name, String argumentsDelta, StreamEventContext ctx) {
-							handler.onPartialToolCall(id, name, argumentsDelta, ctx);
-						}
-
-						@Override
-						public void onCompleteToolCall(ToolExecutionRequest call) {
-							handler.onCompleteToolCall(call);
-						}
-
-						@Override
-						public void onCompleteToolCall(ToolExecutionRequest call, StreamEventContext ctx) {
-							handler.onCompleteToolCall(call, ctx);
-						}
-
-						@Override
-						public void onToolResponse(ToolExecutionResult result) {
-							handler.onToolResponse(result);
-						}
-
-						@Override
-						public void onToolResponse(ToolExecutionResult result, StreamEventContext ctx) {
-							handler.onToolResponse(result, ctx);
-						}
-
-						@Override
-						public void onIntent(IntentEvent event) {
-							handler.onIntent(event);
-						}
-
-						@Override
-						public void onRetrieval(RetrievalEvent event) {
-							handler.onRetrieval(event);
-						}
-
-						@Override
-						public void onContextInject(ContextInjectEvent event) {
-							handler.onContextInject(event);
-						}
-
-						@Override
-						public void onUsage(long totalTokens) {
-							handler.onUsage(totalTokens);
-						}
-
-						@Override
-						public void onUsageDetail(long inputTokens, long outputTokens, long totalTokens) {
-							handler.onUsageDetail(inputTokens, outputTokens, totalTokens);
-						}
-
-						@Override
-						public void onFinish(String finishReason) {
-							handler.onFinish(finishReason);
-						}
-
-						@Override
-						public void onUnmappedRawEvent(Object rawEvent) {
-							handler.onUnmappedRawEvent(rawEvent);
-						}
-					}).start();
+					c.port.stream(withModel(request, c.modelId))
+							.handler(new CandidateHandler(handler, emitted, succeeded, attemptError, done))
+							.start();
 				} catch (RuntimeException e) {
 					// 启动即失败：等同「吐字前报错」
 					attemptError.set(e.getMessage() == null ? e.toString() : e.getMessage());
@@ -359,6 +260,47 @@ public final class FallbackLlmPort implements LlmPort {
 			}
 		}
 		return LlmCapabilities.basic();
+	}
+
+	private static final class CandidateHandler extends com.xiongx9527.fw.plus.ai.base.model.DelegatingLlmStreamHandler {
+		private final AtomicBoolean emitted;
+		private final AtomicBoolean succeeded;
+		private final AtomicReference<String> attemptError;
+		private final CountDownLatch done;
+
+		private CandidateHandler(LlmStreamHandler delegate, AtomicBoolean emitted,
+				AtomicBoolean succeeded, AtomicReference<String> attemptError, CountDownLatch done) {
+			super(delegate);
+			this.emitted = emitted;
+			this.succeeded = succeeded;
+			this.attemptError = attemptError;
+			this.done = done;
+		}
+
+		@Override
+		public void onToken(String content, String reasoningContent) {
+			emitted.set(true);
+			super.onToken(content, reasoningContent);
+		}
+
+		@Override
+		public void onToken(String content, String reasoningContent, StreamEventContext context) {
+			emitted.set(true);
+			super.onToken(content, reasoningContent, context);
+		}
+
+		@Override
+		public void onComplete() {
+			succeeded.set(true);
+			super.onComplete();
+			done.countDown();
+		}
+
+		@Override
+		public void onError(String message) {
+			attemptError.set(message);
+			done.countDown();
+		}
 	}
 
 	private static LlmRequest withModel(LlmRequest request, String modelId) {

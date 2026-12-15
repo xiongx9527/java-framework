@@ -5,6 +5,7 @@ import com.xiongx9527.fw.plus.ai.base.tool.ToolExecutionResult;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * {@link LlmPort} 的骨架实现：统一收口事件派发，adapter 只实现
@@ -164,6 +165,8 @@ public abstract class AbstractLlmPort implements LlmPort {
 
         private final LlmStreamHandler delegate;
 
+        private final AtomicReference<StreamingHandle> handleRef = new AtomicReference<StreamingHandle>();
+
         private final StreamEventContext context;
 
         private LlmUsage usage = LlmUsage.ZERO;
@@ -171,23 +174,38 @@ public abstract class AbstractLlmPort implements LlmPort {
         private EventingStreamHandler(LlmRequest request, LlmStreamHandler delegate, LlmTokenStream stream) {
             this.request = request;
             this.delegate = delegate;
-            this.context = new StreamEventContext(stream, request);
+            this.context = new StreamEventContext(handleRef, request);
+        }
+
+        /** 接收 adapter 创建的取消句柄，放进事件上下文（1.x 中由框架内部完成）。 */
+        @Override
+        public void onStreamingHandle(StreamingHandle handle) {
+            handleRef.set(handle);
+        }
+
+        /** 取消后不再向下游或监听器派发任何回调。 */
+        private boolean isCancelled() {
+            StreamingHandle handle = handleRef.get();
+            return handle != null && handle.isCancelled();
         }
 
         @Override
         public void onToken(String content, String reasoningContent) {
+            if (isCancelled()) { return; }
             notifyToken(request, content, reasoningContent);
             delegate.onToken(content, reasoningContent, context);
         }
 
         @Override
         public void onToken(String content, String reasoningContent, StreamEventContext ctx) {
+            if (isCancelled()) { return; }
             notifyToken(request, content, reasoningContent);
             delegate.onToken(content, reasoningContent, ctx);
         }
 
         @Override
         public void onComplete() {
+            if (isCancelled()) { return; }
             notifyUsage(request, usage);
             notifyComplete(request);
             delegate.onComplete();
@@ -195,70 +213,83 @@ public abstract class AbstractLlmPort implements LlmPort {
 
         @Override
         public void onError(String message) {
+            if (isCancelled()) { return; }
             notifyError(request, message);
             delegate.onError(message);
         }
 
         @Override
         public void onUnmappedRawEvent(Object rawEvent) {
+            if (isCancelled()) { return; }
             notifyRawEvent(request, rawEvent);
             delegate.onUnmappedRawEvent(rawEvent);
         }
 
         @Override
         public void onToolCall(ToolExecutionRequest call) {
+            if (isCancelled()) { return; }
             delegate.onToolCall(call, context);
         }
 
         @Override
         public void onToolCall(ToolExecutionRequest call, StreamEventContext ctx) {
+            if (isCancelled()) { return; }
             delegate.onToolCall(call, ctx);
         }
 
         @Override
         public void onPartialToolCall(String id, String name, String argumentsDelta) {
+            if (isCancelled()) { return; }
             delegate.onPartialToolCall(id, name, argumentsDelta, context);
         }
 
         @Override
         public void onPartialToolCall(String id, String name, String argumentsDelta, StreamEventContext ctx) {
+            if (isCancelled()) { return; }
             delegate.onPartialToolCall(id, name, argumentsDelta, ctx);
         }
 
         @Override
         public void onCompleteToolCall(ToolExecutionRequest call) {
+            if (isCancelled()) { return; }
             delegate.onCompleteToolCall(call, context);
         }
 
         @Override
         public void onCompleteToolCall(ToolExecutionRequest call, StreamEventContext ctx) {
+            if (isCancelled()) { return; }
             delegate.onCompleteToolCall(call, ctx);
         }
 
         @Override
         public void onToolResponse(ToolExecutionResult result) {
+            if (isCancelled()) { return; }
             delegate.onToolResponse(result, context);
         }
 
         @Override
         public void onToolResponse(ToolExecutionResult result, StreamEventContext ctx) {
+            if (isCancelled()) { return; }
             delegate.onToolResponse(result, ctx);
         }
 
         @Override
         public void onUsage(long totalTokens) {
+            if (isCancelled()) { return; }
             this.usage = new LlmUsage(0L, 0L, totalTokens);
             delegate.onUsage(totalTokens);
         }
 
         @Override
         public void onUsageDetail(long inputTokens, long outputTokens, long totalTokens) {
+            if (isCancelled()) { return; }
             this.usage = new LlmUsage(inputTokens, outputTokens, totalTokens);
             delegate.onUsageDetail(inputTokens, outputTokens, totalTokens);
         }
 
         @Override
         public void onFinish(String finishReason) {
+            if (isCancelled()) { return; }
             notifyFinish(request, finishReason);
             delegate.onFinish(finishReason);
         }

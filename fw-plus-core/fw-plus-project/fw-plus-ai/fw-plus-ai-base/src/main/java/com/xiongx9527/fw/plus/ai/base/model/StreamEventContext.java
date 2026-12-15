@@ -2,36 +2,44 @@ package com.xiongx9527.fw.plus.ai.base.model;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 流式事件附带的上下文，对齐 LangChain4j 1.x 各 {@code *Context} 重载。
+ * 流式事件附带的上下文，严格对齐 LangChain4j 1.x 各 {@code *Context} 重载。
  *
- * <p>1.x 的上下文重载（如 {@code onPartialResponse(resp, ctx)}）携带一个 {@code StreamingHandle}，
- * 用于在增量回调内取消流。本类的 {@link #stream()} 即该句柄，另附原始 {@link #request()} 与
- * 跨事件可写的 {@link #attributes()}，便于监听器在多次增量之间传递状态（如拼装未映射的原始分片）。</p>
+ * <p>1.x 的带 Context 增量回调（如 {@code onPartialResponse(resp, ctx)}）只携带一个
+ * {@link StreamingHandle}（{@code ctx.streamingHandle()}），供调用方在回调内取消流；
+ * 句柄在第一个增量事件到来时才可用，此前为 {@code null}。本类保持一致，通过
+ * {@link #streamingHandle()} 暴露句柄，另附原始 {@link #request()} 与跨事件可写的
+ * {@link #attributes()}。</p>
  *
- * <p>非流式调用（{@code complete}）路径下 {@link #stream()} 为 {@code null}；{@link #attributes()}
- * 在整次调用内为同一个 {@link Map} 实例，可安全用于跨事件累积。</p>
+ * <p>句柄由 adapter 在流启动后经 {@link LlmStreamHandler#onStreamingHandle(StreamingHandle)} 注入，
+ * 晚于本上下文的创建，因此内部持有可更新引用；回调发生时读取到的即为已注入的句柄。</p>
+ *
+ * <p>非流式调用（{@code complete}）路径下 {@link #streamingHandle()} 为 {@code null}；
+ * {@link #attributes()} 在整次调用内为同一个 {@link Map} 实例，可安全用于跨事件累积。</p>
  */
 public final class StreamEventContext {
 
-    private final LlmTokenStream stream;
+    private final AtomicReference<StreamingHandle> handleRef;
 
     private final LlmRequest request;
 
     private final Map<String, Object> attributes = new LinkedHashMap<String, Object>();
 
-    StreamEventContext(LlmTokenStream stream, LlmRequest request) {
-        this.stream = stream;
+    StreamEventContext(AtomicReference<StreamingHandle> handleRef, LlmRequest request) {
+        this.handleRef = handleRef;
         this.request = request;
     }
 
     /**
-     * 当前流的句柄；回调内可调用 {@link LlmTokenStream#cancel()} 取消。
-     * 非流式路径为 {@code null}。
+     * 本次流的取消句柄；首个增量事件前为 {@code null}。
+     *
+     * <p>对齐 1.x {@code PartialResponseContext.streamingHandle()}；调用 {@link StreamingHandle#cancel()}
+     * 后不再有回调。非流式路径为 {@code null}。</p>
      */
-    public LlmTokenStream stream() {
-        return stream;
+    public StreamingHandle streamingHandle() {
+        return handleRef == null ? null : handleRef.get();
     }
 
     /** 触发本次调用的原始请求。 */

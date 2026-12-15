@@ -291,6 +291,12 @@ public final class LlmRequest {
             return this;
         }
 
+        /** 类型化响应格式入口（对齐 LangChain4j 1.x {@code ResponseFormat}），最终仍落到通用 Map。 */
+        public Builder responseFormat(ResponseFormat value) {
+            this.responseFormat = value == null ? null : value.toWireMap();
+            return this;
+        }
+
         public Builder extraParam(String key, Object value) {
             if (key != null) {
                 this.extraParams.put(key, value);

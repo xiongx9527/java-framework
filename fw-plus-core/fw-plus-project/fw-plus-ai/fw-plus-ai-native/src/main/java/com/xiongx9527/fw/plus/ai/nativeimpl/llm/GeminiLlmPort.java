@@ -73,28 +73,39 @@ public class GeminiLlmPort extends AbstractLlmPort {
     @Override protected void doStream(final LlmRequest request, final LlmStreamHandler handler) {
         String model = request.getModel() == null ? defaultModel : request.getModel();
         if (model == null || model.trim().isEmpty()) { handler.onError("Gemini model is required"); return; }
+        final CountDownLatch done = new CountDownLatch(1);
+        final NativeStreamingHandle handle = new NativeStreamingHandle(done);
         try {
             String url = endpoint(model, true);
             Request.Builder rb = new Request.Builder().url(url).post(RequestBody.create(JSON, mapper.writeValueAsString(buildBody(request))));
             if (apiKey != null && !apiKey.isEmpty()) rb.header("x-goog-api-key", apiKey);
-            final CountDownLatch done = new CountDownLatch(1);
+            handler.onStreamingHandle(handle);
             final String[] finishBox = new String[1];
             EventSourceListener listener = new EventSourceListener() {
                 @Override public void onEvent(EventSource source, String id, String type, String data) {
+                    // 严格对齐 1.x：cancel() 之后不再派发任何回调
+                    if (handle.isCancelled()) { source.cancel(); done.countDown(); return; }
                     if (data == null || data.trim().isEmpty() || "[DONE]".equals(data.trim())) return;
                     handler.onUnmappedRawEvent(data);
                     try { dispatch(data, handler, finishBox); } catch (IOException e) { handler.onError(e.getMessage()); }
                 }
                 @Override public void onFailure(EventSource source, Throwable t, Response response) {
-                    handler.onError(t == null ? "Gemini stream failed" : t.getMessage()); done.countDown();
+                    done.countDown();
+                    if (handle.isCancelled()) return;
+                    handler.onError(t == null ? "Gemini stream failed" : t.getMessage());
                 }
                 @Override public void onClosed(EventSource source) { done.countDown(); }
             };
-            EventSources.createFactory(client).newEventSource(rb.build(), listener);
+            EventSource es = EventSources.createFactory(client).newEventSource(rb.build(), listener);
+            handle.bind(es);
             done.await(600, TimeUnit.SECONDS);
+            es.cancel();
+            if (handle.isCancelled()) return;
             if (finishBox[0] != null) handler.onFinish(finishBox[0]);
             handler.onComplete();
-        } catch (Exception e) { handler.onError(e.getMessage() == null ? "Gemini request failed" : e.getMessage()); }
+        } catch (Exception e) {
+            if (!handle.isCancelled()) handler.onError(e.getMessage() == null ? "Gemini request failed" : e.getMessage());
+        }
     }
 
     private Map<String, Object> buildBody(LlmRequest request) {

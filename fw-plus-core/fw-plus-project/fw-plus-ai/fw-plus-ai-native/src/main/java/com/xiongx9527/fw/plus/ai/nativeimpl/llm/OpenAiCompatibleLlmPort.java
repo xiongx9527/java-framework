@@ -75,29 +75,38 @@ public class OpenAiCompatibleLlmPort extends AbstractLlmPort {
             Request.Builder rb = new Request.Builder().url(resolveUrl(request)).post(RequestBody.create(JSON, body));
             addAuthentication(rb);
             final CountDownLatch done = new CountDownLatch(1);
+            final NativeStreamingHandle handle = new NativeStreamingHandle(done);
+            handler.onStreamingHandle(handle);
             final String[] errorBox = new String[1];
             final String[] finishBox = new String[1];
             Map<Integer, ToolAcc> acc = new LinkedHashMap<Integer, ToolAcc>();
             EventSourceListener listener = new EventSourceListener() {
                 @Override public void onEvent(EventSource es, String id, String type, String data) {
+                    // 严格对齐 1.x：cancel() 之后不再派发任何回调
+                    if (handle.isCancelled()) { es.cancel(); done.countDown(); return; }
                     if (data == null || data.isEmpty()) return;
                     if ("[DONE]".equals(data.trim())) return;
-                    // 原文透传给 onUnmappedRawEvent（对齐 LangChain4j 1.x raw event passthrough；
-                    // 装饰器可据此落盘 / 透传私有帧）。未被结构化事件消费的帧同样走此通道。
+                    // 原文透传给 onUnmappedRawEvent（对齐 LangChain4j 1.x raw event passthrough）
                     handler.onUnmappedRawEvent(data);
                     try { dispatch(data, handler, acc, finishBox, errorBox); } catch (IOException ex) { log.warn("llm sse parse skipped: {}", ex.getMessage()); }
                 }
                 @Override public void onFailure(EventSource es, Throwable t, Response r) {
+                    done.countDown();
+                    if (handle.isCancelled()) return;
                     errorBox[0] = t != null ? t.getMessage() : "llm stream failed";
                     log.warn("llm stream failed: {}", errorBox[0]);
-                    if (errorBox[0] != null) handler.onError(errorBox[0]);
-                    done.countDown();
+                    handler.onError(errorBox[0]);
                 }
                 @Override public void onClosed(EventSource es) { done.countDown(); }
             };
             EventSource es = EventSources.createFactory(client).newEventSource(rb.build(), listener);
-            try { done.await(); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); handler.onError("llm interrupted"); }
+            handle.bind(es);
+            try { done.await(); } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                if (!handle.isCancelled()) handler.onError("llm interrupted");
+            }
             es.cancel();
+            if (handle.isCancelled()) return;
             if (errorBox[0] == null) {
                 for (ToolAcc a : acc.values()) {
                     ToolExecutionRequest call = new ToolExecutionRequest(a.id, a.name, a.args.toString());

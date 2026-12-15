@@ -39,7 +39,13 @@ public interface LlmPort {
         return new ListenerBoundLlmPort(this, listeners);
     }
 
-    /** 异步补全；默认在公共线程池执行 {@link #complete(LlmRequest)}，adapter 可覆写为原生异步。 */
+    /**
+     * 异步补全；默认在公共线程池执行 {@link #complete(LlmRequest)}，adapter 可覆写为原生异步。
+     *
+     * <p>严格对齐 1.x：{@code Future.cancel(true)} 只中断等待线程，不保证取消上游请求；
+     * 需要真正取消请走 {@link #stream(LlmRequest)}，在带 Context 的增量回调里取
+     * {@link StreamingHandle}。</p>
+     */
     default CompletableFuture<LlmResponse> completeAsync(LlmRequest request) {
         return CompletableFuture.supplyAsync(() -> complete(request));
     }
@@ -73,6 +79,9 @@ public interface LlmPort {
 
     /**
      * 非流式补全：聚合流式通道的正文、思考过程与用量，一次性返回。
+     *
+     * <p>本方法<strong>没有取消能力</strong>，与 1.x 同步 {@code chat()} 一致；
+     * 需要取消请使用 {@link #stream(LlmRequest)} 与 {@link StreamingHandle}。</p>
      *
      * @throws LlmException 流式通道回调了 {@code onError}
      */

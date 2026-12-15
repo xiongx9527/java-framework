@@ -1,25 +1,60 @@
 package com.xiongx9527.fw.plus.ai.base.model;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.junit.Test;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.Test;
 
 /**
- * 验证 1.x 对齐后的流事件面：{@link LlmStreamHandler#onUnmappedRawEvent(Object)} 与
- * 带 {@link StreamEventContext} 的上下文重载能沿主链（adapter → Eventing → Guard → Composite）
- * 透传到用户 handler，且回调内可通过 {@link StreamEventContext#stream()} 取消。
+ * 验证严格对齐 1.x 的流事件面：取消句柄经 {@link LlmStreamHandler#onStreamingHandle} 注入，
+ * 在带 {@link StreamEventContext} 的增量回调里通过 {@code context.streamingHandle()} 取得；
+ * 取消后不再派发任何回调（含 onComplete / onError）。
  */
 public class StreamEventSurfaceTest {
 
+    private static final class FakeHandle implements StreamingHandle {
+        private final AtomicBoolean cancelled = new AtomicBoolean();
+
+        @Override
+        public void cancel() {
+            cancelled.set(true);
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return cancelled.get();
+        }
+    }
+
+    private static final class UnsupportedHandle implements StreamingHandle {
+        @Override
+        public void cancel() {
+            throw new UnsupportedFeatureException("streaming.cancel");
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return false;
+        }
+    }
+
     private static final class ScriptedPort extends AbstractLlmPort {
+        private final StreamingHandle handle;
+
+        ScriptedPort(StreamingHandle handle) {
+            this.handle = handle;
+        }
+
         @Override
         protected void doStream(LlmRequest request, LlmStreamHandler handler) {
+            handler.onStreamingHandle(handle);
             handler.onToken("hello", null);
             handler.onPartialToolCall("t1", "calc", "{\"a\":1}");
             handler.onUnmappedRawEvent("RAW-FRAME");
@@ -31,6 +66,7 @@ public class StreamEventSurfaceTest {
         final List<String> tokens = new ArrayList<String>();
         final List<String> partials = new ArrayList<String>();
         final List<Object> raws = new ArrayList<Object>();
+        final List<String> completions = new ArrayList<String>();
         StreamEventContext lastCtx;
 
         @Override
@@ -46,6 +82,7 @@ public class StreamEventSurfaceTest {
 
         @Override
         public void onComplete() {
+            completions.add("done");
         }
 
         @Override
@@ -61,15 +98,15 @@ public class StreamEventSurfaceTest {
 
         @Override
         public void onError(String message) {
+            completions.add("error:" + message);
         }
     }
 
     @Test
-    public void contextAndRawEventReachUserHandler() {
-        ScriptedPort port = new ScriptedPort();
-        LlmRequest request = LlmRequest.builder()
-                .model("m").addMessage(ChatMessage.user("x")).build();
-        LlmTokenStream stream = port.stream(request);
+    public void contextExposesInjectedStreamingHandle() {
+        FakeHandle handle = new FakeHandle();
+        LlmTokenStream stream = new ScriptedPort(handle).stream(
+                LlmRequest.builder().model("m").addMessage(ChatMessage.user("x")).build());
         CapturingHandler handler = new CapturingHandler();
         stream.handler(handler).start();
 
@@ -78,28 +115,25 @@ public class StreamEventSurfaceTest {
         assertEquals(1, handler.partials.size());
         assertEquals("t1", handler.partials.get(0));
         assertEquals(1, handler.raws.size());
-        assertEquals("RAW-FRAME", handler.raws.get(0));
-
-        // 上下文应携带真实流句柄，且与非流式路径不同（此处为流式）
         assertNotNull(handler.lastCtx);
-        assertNotNull(handler.lastCtx.stream());
-        assertSame(stream, handler.lastCtx.stream());
+        assertSame(handle, handler.lastCtx.streamingHandle());
         assertNotNull(handler.lastCtx.request());
     }
 
     @Test
     public void cancelFromContextStopsFurtherEvents() {
+        final FakeHandle handle = new FakeHandle();
         AbstractLlmPort port = new AbstractLlmPort() {
             @Override
             protected void doStream(LlmRequest request, LlmStreamHandler handler) {
+                handler.onStreamingHandle(handle);
                 handler.onToken("before", null);
                 handler.onUnmappedRawEvent("should-be-dropped");
                 handler.onComplete();
             }
         };
-        LlmRequest request = LlmRequest.builder()
-                .model("m").addMessage(ChatMessage.user("x")).build();
-        LlmTokenStream stream = port.stream(request);
+        LlmTokenStream stream = port.stream(LlmRequest.builder()
+                .model("m").addMessage(ChatMessage.user("x")).build());
 
         final List<Object> afterCancel = new ArrayList<Object>();
         LlmStreamHandler handler = new LlmStreamHandler() {
@@ -109,11 +143,12 @@ public class StreamEventSurfaceTest {
 
             @Override
             public void onToken(String content, String reasoningContent, StreamEventContext context) {
-                context.stream().cancel();
+                context.streamingHandle().cancel();
             }
 
             @Override
             public void onComplete() {
+                afterCancel.add("complete");
             }
 
             @Override
@@ -123,17 +158,29 @@ public class StreamEventSurfaceTest {
 
             @Override
             public void onError(String message) {
+                afterCancel.add(message);
             }
         };
         stream.handler(handler).start();
 
-        assertTrue("cancel 之后的事件不应再派发", afterCancel.isEmpty());
-        assertTrue(stream.isCancelled());
+        assertTrue(afterCancel.isEmpty(), "cancel 之后不应再派发任何回调");
+        assertTrue(handle.isCancelled());
+    }
+
+    @Test
+    public void unsupportedCancelThrows() {
+        StreamingHandle handle = new UnsupportedHandle();
+        try {
+            handle.cancel();
+            fail("不支持取消的实现应抛 UnsupportedFeatureException");
+        } catch (UnsupportedFeatureException expected) {
+            assertEquals("streaming.cancel", expected.getFeature());
+        }
+        assertFalse(handle.isCancelled());
     }
 
     @Test
     public void defaultContextOverloadDelegatesToPlain() {
-        // 仅重写基础签名时，上下文重载默认委托回基础签名，事件不丢
         final List<String> seen = new ArrayList<String>();
         LlmStreamHandler only = new LlmStreamHandler() {
             @Override

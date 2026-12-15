@@ -79,26 +79,36 @@ public class AnthropicLlmPort extends AbstractLlmPort {
             if (apiKey != null && !apiKey.isEmpty()) rb.addHeader("x-api-key", apiKey);
             rb.addHeader("anthropic-version", anthropicVersion);
             final CountDownLatch done = new CountDownLatch(1);
+            final NativeStreamingHandle handle = new NativeStreamingHandle(done);
+            handler.onStreamingHandle(handle);
             final String[] errorBox = new String[1];
             final String[] finishBox = new String[1];
             Map<Integer, ToolAcc> acc = new LinkedHashMap<Integer, ToolAcc>();
             EventSourceListener listener = new EventSourceListener() {
                 @Override public void onEvent(EventSource es, String id, String type, String data) {
+                    // 严格对齐 1.x：cancel() 之后不再派发任何回调
+                    if (handle.isCancelled()) { es.cancel(); done.countDown(); return; }
                     if (data == null || data.isEmpty()) return;
                     handler.onUnmappedRawEvent(data);
                     try { dispatch(data, handler, acc, finishBox); } catch (IOException ex) { log.warn("anthropic sse parse skipped: {}", ex.getMessage()); }
                 }
                 @Override public void onFailure(EventSource es, Throwable t, Response r) {
+                    done.countDown();
+                    if (handle.isCancelled()) return;
                     errorBox[0] = t != null ? t.getMessage() : "anthropic stream failed";
                     log.warn("anthropic stream failed: {}", errorBox[0]);
-                    if (errorBox[0] != null) handler.onError(errorBox[0]);
-                    done.countDown();
+                    handler.onError(errorBox[0]);
                 }
                 @Override public void onClosed(EventSource es) { done.countDown(); }
             };
             EventSource es = EventSources.createFactory(client).newEventSource(rb.build(), listener);
-            try { done.await(); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); handler.onError("llm interrupted"); }
+            handle.bind(es);
+            try { done.await(); } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                if (!handle.isCancelled()) handler.onError("llm interrupted");
+            }
             es.cancel();
+            if (handle.isCancelled()) return;
             if (errorBox[0] == null) {
                 for (ToolAcc a : acc.values()) {
                     ToolExecutionRequest call = new ToolExecutionRequest(a.id, a.name, a.args.toString());

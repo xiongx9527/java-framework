@@ -4,22 +4,31 @@ import com.xiongx9527.fw.plus.ai.base.model.ChatMessage;
 import com.xiongx9527.fw.plus.ai.base.model.LlmListener;
 import com.xiongx9527.fw.plus.ai.base.model.LlmRequest;
 import com.xiongx9527.fw.plus.ai.base.model.LlmUsage;
+import com.xiongx9527.fw.plus.ai.base.service.AiCallObservation;
+import com.xiongx9527.fw.plus.ai.base.service.AiObservationListener;
 import com.xiongx9527.fw.plus.ai.base.trace.Span;
 import com.xiongx9527.fw.plus.ai.base.trace.SpanKind;
 import com.xiongx9527.fw.plus.ai.base.trace.TraceContext;
 import com.xiongx9527.fw.plus.ai.base.trace.TracePort;
+import java.util.Map;
 import java.util.UUID;
 
 /**
  * 把 LLM 调用事件转成链路节点：请求开始开 span，结束/出错关 span 并带上用量与输出。
  *
  * <p>与具体观测后端解耦——{@link TracePort} 背后是 Langfuse / LangSmith / OTLP 的 exporter。</p>
+ *
+ * <p>同时实现 {@link AiObservationListener}，把调用级观测（{@code AiServices} 派发的意图、
+ * 检索、工具循环摘要）桥接到同一条 trace：调用开始时开父 span 并绑定上下文，
+ * 模型级 span 通过 {@link TraceContext#spanId()} 自动挂到其下。</p>
  */
-public final class TracingLlmListener implements LlmListener {
+public final class TracingLlmListener implements LlmListener, AiObservationListener {
 
     private final TracePort trace;
 
     private Span.Builder span;
+
+    private Span.Builder callSpan;
 
     private final StringBuilder content = new StringBuilder();
 
@@ -74,6 +83,62 @@ public final class TracingLlmListener implements LlmListener {
     @Override
     public void onError(String message) {
         close(message);
+    }
+
+    @Override
+    public void onStart(AiCallObservation observation) {
+        if (observation == null) {
+            return;
+        }
+        String traceId = TraceContext.traceId();
+        if (traceId == null) {
+            traceId = UUID.randomUUID().toString();
+        }
+        String name = observation.getServiceType() == null
+                ? "ai.call" : observation.getServiceType().getSimpleName();
+        if (observation.getMethodName() != null) {
+            name = name + "." + observation.getMethodName();
+        }
+        this.callSpan = Span.start(traceId, name, SpanKind.INTERNAL);
+        this.callSpan.input(observation.getUserText());
+        for (Map.Entry<String, Object> attribute : observation.getAttributes().entrySet()) {
+            this.callSpan.attribute(attribute.getKey(), attribute.getValue());
+        }
+        if (!observation.getEvents().isEmpty()) {
+            this.callSpan.attribute("events", observation.getEvents().toString());
+        }
+        // 让紧随其后的模型级 span 自动挂到本调用 span 下
+        TraceContext.bind(traceId, this.callSpan.getSpanId());
+    }
+
+    @Override
+    public void onEnd(AiCallObservation observation) {
+        if (callSpan == null) {
+            return;
+        }
+        if (observation != null) {
+            callSpan.output(observation.getAnswer());
+            callSpan.attribute("latency_ms", observation.getLatencyMillis());
+        }
+        closeCall(null);
+    }
+
+    @Override
+    public void onError(AiCallObservation observation) {
+        closeCall(observation == null ? "ai call failed" : observation.getError());
+    }
+
+    private void closeCall(String error) {
+        if (callSpan == null) {
+            return;
+        }
+        if (error != null) {
+            callSpan.error(error);
+        }
+        callSpan.end(System.currentTimeMillis());
+        trace.end(callSpan);
+        this.callSpan = null;
+        TraceContext.unbind();
     }
 
     private void close(String error) {

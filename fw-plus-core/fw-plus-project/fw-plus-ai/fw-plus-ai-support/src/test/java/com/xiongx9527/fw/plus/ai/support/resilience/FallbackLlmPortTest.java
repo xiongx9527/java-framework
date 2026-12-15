@@ -1,5 +1,6 @@
 package com.xiongx9527.fw.plus.ai.support.resilience;
 
+import com.xiongx9527.fw.plus.ai.base.model.AbstractLlmPort;
 import com.xiongx9527.fw.plus.ai.base.model.ChatMessage;
 import com.xiongx9527.fw.plus.ai.base.model.LlmPort;
 import com.xiongx9527.fw.plus.ai.base.model.LlmRequest;
@@ -7,13 +8,21 @@ import com.xiongx9527.fw.plus.ai.base.model.LlmResponse;
 import com.xiongx9527.fw.plus.ai.base.model.LlmStreamHandler;
 import com.xiongx9527.fw.plus.ai.base.model.LlmTokenStream;
 import com.xiongx9527.fw.plus.ai.base.model.LlmUsage;
+import com.xiongx9527.fw.plus.ai.base.model.StreamEventContext;
+import com.xiongx9527.fw.plus.ai.base.model.StreamingHandle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -279,5 +288,57 @@ public class FallbackLlmPortTest {
 		assertTrue(c.tokens.isEmpty());
 		assertEquals("bad_request: invalid", c.error);
 		assertEquals(null, secondary.lastModel); // 终止错误不切换
+	}
+
+	@Test
+	public void candidateStreamingHandleReachesCallerContext() {
+		final StreamingHandle innerHandle = new StreamingHandle() {
+			private boolean cancelled;
+
+			@Override
+			public void cancel() {
+				cancelled = true;
+			}
+
+			@Override
+			public boolean isCancelled() {
+				return cancelled;
+			}
+		};
+		LlmPort candidate = new AbstractLlmPort() {
+			@Override
+			protected void doStream(LlmRequest request, LlmStreamHandler handler) {
+				handler.onStreamingHandle(innerHandle);
+				handler.onToken("tok", null);
+				handler.onComplete();
+			}
+		};
+		FallbackLlmPort port = new FallbackLlmPort(
+				() -> Collections.singletonList(new LlmModelCandidate(candidate, "primary-model")));
+
+		final AtomicReference<StreamingHandle> seen = new AtomicReference<StreamingHandle>();
+		port.stream(req()).handler(new LlmStreamHandler() {
+			@Override
+			public void onToken(String content, String reasoningContent) {
+			}
+
+			@Override
+			public void onToken(String content, String reasoningContent, StreamEventContext context) {
+				seen.set(context.streamingHandle());
+			}
+
+			@Override
+			public void onComplete() {
+			}
+
+			@Override
+			public void onError(String message) {
+			}
+		}).start();
+
+		assertNotNull(seen.get());
+		assertSame(innerHandle, seen.get());
+		seen.get().cancel();
+		assertTrue(innerHandle.isCancelled());
 	}
 }

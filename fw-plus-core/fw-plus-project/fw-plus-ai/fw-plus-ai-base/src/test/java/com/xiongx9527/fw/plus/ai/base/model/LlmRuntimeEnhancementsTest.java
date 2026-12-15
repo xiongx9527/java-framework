@@ -54,19 +54,52 @@ class LlmRuntimeEnhancementsTest {
 
     @Test
     void cancelSilencesAllSubsequentCallbacks() {
-        final LlmTokenStream[] holder = new LlmTokenStream[1];
+        final StreamingHandle handle = new StreamingHandle() {
+            private boolean cancelled;
+
+            @Override
+            public void cancel() {
+                cancelled = true;
+            }
+
+            @Override
+            public boolean isCancelled() {
+                return cancelled;
+            }
+        };
         final List<String> events = new ArrayList<String>();
-        LlmTokenStream stream = LlmTokenStream.create(handler -> {
-            holder[0].cancel();
-            handler.onToken("a", null);
-            handler.onComplete();
-        });
-        holder[0] = stream;
+        AbstractLlmPort port = new AbstractLlmPort() {
+            @Override
+            protected void doStream(LlmRequest request, LlmStreamHandler handler) {
+                handler.onStreamingHandle(handle);
+                handler.onToken("a", null);
+                handler.onComplete();
+            }
+        };
 
-        stream.onPartialResponse(events::add).start();
+        port.stream(LlmRequest.systemUser("s", "hi")).handler(new LlmStreamHandler() {
+            @Override
+            public void onToken(String content, String reasoningContent) {
+            }
 
-        assertTrue(stream.isCancelled());
-        assertTrue(events.isEmpty());
+            @Override
+            public void onToken(String content, String reasoningContent, StreamEventContext context) {
+                context.streamingHandle().cancel();
+            }
+
+            @Override
+            public void onComplete() {
+                events.add("complete");
+            }
+
+            @Override
+            public void onError(String message) {
+                events.add(message);
+            }
+        }).start();
+
+        assertTrue(handle.isCancelled());
+        assertTrue(events.isEmpty(), "取消后不应再派发回调");
     }
 
     @Test

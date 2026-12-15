@@ -1,12 +1,14 @@
 package com.xiongx9527.fw.plus.ai.support.retrieval;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.xiongx9527.fw.plus.ai.base.retrieval.RetrievalQuery;
 import com.xiongx9527.fw.plus.ai.base.retrieval.Retriever;
 import com.xiongx9527.fw.plus.ai.base.retrieval.Retrieved;
 import com.xiongx9527.fw.plus.ai.base.store.vector.Document;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -40,5 +42,69 @@ public class HybridRetrieverTest {
         List<Retrieved<Document>> out = hybrid.retrieve(RetrievalQuery.builder().text("x").topK(10).build());
 
         assertEquals("a", out.get(0).getItem().getId());
+    }
+
+    @Test
+    void branchesRunInParallel() {
+        Retriever<Document> first = q -> {
+            sleep(200);
+            return Collections.singletonList(Retrieved.of(Document.of("d1", "D1"), 0.9));
+        };
+        Retriever<Document> second = q -> {
+            sleep(200);
+            return Collections.singletonList(Retrieved.of(Document.of("d2", "D2"), 0.8));
+        };
+        try (HybridRetriever hybrid = new HybridRetriever(
+                Arrays.asList(first, second), Arrays.asList(1.0, 1.0), FusionMode.WEIGHTED)) {
+            long start = System.currentTimeMillis();
+            List<Retrieved<Document>> out = hybrid.retrieve(
+                    RetrievalQuery.builder().text("x").topK(10).build());
+            long elapsed = System.currentTimeMillis() - start;
+
+            assertEquals(2, out.size());
+            assertTrue(elapsed < 350, "并行耗时应约等于最慢一路，实际 " + elapsed + "ms");
+        }
+    }
+
+    @Test
+    void keepsDeclarationOrderOnDuplicateIds() {
+        Retriever<Document> first = q -> Collections.singletonList(
+                Retrieved.of(Document.of("same", "first"), 0.5, "first"));
+        Retriever<Document> second = q -> Collections.singletonList(
+                Retrieved.of(Document.of("same", "second"), 0.9, "second"));
+        try (HybridRetriever hybrid = new HybridRetriever(
+                Arrays.asList(first, second), Arrays.asList(1.0, 1.0), FusionMode.WEIGHTED)) {
+            List<Retrieved<Document>> out = hybrid.retrieve(
+                    RetrievalQuery.builder().text("x").topK(10).build());
+
+            assertEquals(1, out.size());
+            assertEquals("first", out.get(0).getItem().getContent());
+            assertEquals("first", out.get(0).getSource());
+        }
+    }
+
+    @Test
+    void skipsFailedBranch() {
+        Retriever<Document> failing = q -> {
+            throw new IllegalStateException("boom");
+        };
+        Retriever<Document> healthy = q -> Collections.singletonList(
+                Retrieved.of(Document.of("ok", "OK"), 0.7));
+        try (HybridRetriever hybrid = new HybridRetriever(
+                Arrays.asList(failing, healthy), Arrays.asList(1.0, 1.0), FusionMode.WEIGHTED)) {
+            List<Retrieved<Document>> out = hybrid.retrieve(
+                    RetrievalQuery.builder().text("x").topK(10).build());
+
+            assertEquals(1, out.size());
+            assertEquals("ok", out.get(0).getItem().getId());
+        }
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

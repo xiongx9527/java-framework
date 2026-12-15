@@ -64,29 +64,37 @@ public class OpenAiResponsesLlmPort extends AbstractLlmPort {
     }
 
     @Override protected void doStream(final LlmRequest request, final LlmStreamHandler handler) {
+        final CountDownLatch done = new CountDownLatch(1);
+        final NativeStreamingHandle handle = new NativeStreamingHandle(done);
         try {
             String json = mapper.writeValueAsString(buildBody(request));
             Request.Builder rb = new Request.Builder().url(LlmUrlUtil.normalizeBaseUrl(baseUrl) + "/v1/responses")
                     .post(RequestBody.create(JSON, json));
             if (apiKey != null && !apiKey.isEmpty()) rb.header("Authorization", "Bearer " + apiKey);
-            final CountDownLatch done = new CountDownLatch(1);
+            handler.onStreamingHandle(handle);
             final Map<String, ToolAcc> tools = new LinkedHashMap<String, ToolAcc>();
             final boolean[] errored = {false};
             EventSourceListener listener = new EventSourceListener() {
                 @Override public void onEvent(EventSource source, String id, String type, String data) {
+                    // 严格对齐 1.x：cancel() 之后不再派发任何回调
+                    if (handle.isCancelled()) { source.cancel(); done.countDown(); return; }
                     if (data == null || data.trim().isEmpty() || "[DONE]".equals(data.trim())) return;
                     handler.onUnmappedRawEvent(data);
                     try { dispatch(type, data, handler, tools, errored); } catch (IOException e) { handler.onError(e.getMessage()); errored[0] = true; }
                 }
                 @Override public void onFailure(EventSource source, Throwable t, Response response) {
+                    done.countDown();
+                    if (handle.isCancelled()) return;
                     handler.onError(t == null ? "OpenAI Responses stream failed" : t.getMessage());
                     errored[0] = true;
-                    done.countDown();
                 }
                 @Override public void onClosed(EventSource source) { done.countDown(); }
             };
-            EventSources.createFactory(client).newEventSource(rb.build(), listener);
+            EventSource es = EventSources.createFactory(client).newEventSource(rb.build(), listener);
+            handle.bind(es);
             done.await(600, TimeUnit.SECONDS);
+            es.cancel();
+            if (handle.isCancelled()) return;
             for (ToolAcc acc : tools.values()) {
                 ToolExecutionRequest call = new ToolExecutionRequest(acc.callId, acc.name, acc.args.toString());
                 handler.onCompleteToolCall(call);
@@ -98,7 +106,7 @@ public class OpenAiResponsesLlmPort extends AbstractLlmPort {
                 handler.onComplete();
             }
         } catch (Exception e) {
-            handler.onError(e.getMessage() == null ? "OpenAI Responses request failed" : e.getMessage());
+            if (!handle.isCancelled()) handler.onError(e.getMessage() == null ? "OpenAI Responses request failed" : e.getMessage());
         }
     }
 
